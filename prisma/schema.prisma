@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Organization {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  slug        String   @unique
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  memberships    Membership[]
+  units          Unit[]
+  tenants        Tenant[]
+  leases         Lease[]
+  invoices       Invoice[]
+  payments       Payment[]
+  allocations    PaymentAllocation[]
+  gatewayBills   GatewayBill[]
+  auditLogs      AuditLog[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Unit {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  label          String
+  address        String?
+  monthlyRentSen Int      @map("monthly_rent_sen")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leases       Lease[]
+
+  @@unique([orgId, label])
+  @@index([orgId])
+  @@map("units")
+}
+
+model Tenant {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  fullName  String   @map("full_name")
+  email     String
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leases       Lease[]
+
+  @@unique([orgId, email])
+  @@index([orgId])
+  @@index([userId])
+  @@map("tenants")
+}
+
+model Lease {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  monthlyRentSen Int      @map("monthly_rent_sen")
+  depositSen     Int      @default(0) @map("deposit_sen")
+  status         String   @default("active")
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoices     Invoice[]
+  payments     Payment[]
+
+  @@index([orgId])
+  @@index([unitId])
+  @@index([tenantId])
+  @@map("leases")
+}
+
+model Invoice {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  leaseId     String    @map("lease_id") @db.Uuid
+  kind        String
+  periodIndex Int       @map("period_index")
+  periodStart DateTime  @map("period_start") @db.Date
+  periodEnd   DateTime  @map("period_end") @db.Date
+  dueDate     DateTime  @map("due_date") @db.Date
+  amountSen   Int       @map("amount_sen")
+  paidSen     Int       @default(0) @map("paid_sen")
+  voidedAt    DateTime? @map("voided_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lease        Lease               @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  allocations  PaymentAllocation[]
+  gatewayBills GatewayBill[]
+
+  @@unique([leaseId, kind, periodIndex])
+  @@index([leaseId, dueDate])
+  @@index([orgId, dueDate])
+  @@map("invoices")
+}
+
+model Payment {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  leaseId         String    @map("lease_id") @db.Uuid
+  amountSen       Int       @map("amount_sen")
+  method          String
+  status          String    @default("pending")
+  slipPath        String?   @map("slip_path")
+  reference       String?
+  idempotencyKey  String?   @map("idempotency_key")
+  createdBy       String?   @map("created_by") @db.Uuid
+  approvedBy      String?   @map("approved_by") @db.Uuid
+  approvedAt      DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectedBy      String?   @map("rejected_by") @db.Uuid
+  rejectedAt      DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason String?   @map("rejection_reason")
+  voidedBy        String?   @map("voided_by") @db.Uuid
+  voidedAt        DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason      String?   @map("void_reason")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lease        Lease               @relation(fields: [leaseId], references: [id], onDelete: Restrict)
+  allocations  PaymentAllocation[]
+  gatewayBills GatewayBill[]
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, status, approvedAt])
+  @@index([leaseId, createdAt])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  paymentId String   @map("payment_id") @db.Uuid
+  invoiceId String   @map("invoice_id") @db.Uuid
+  amountSen Int      @map("amount_sen")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, invoiceId])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@map("payment_allocations")
+}
+
+model GatewayBill {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  invoiceId       String    @map("invoice_id") @db.Uuid
+  paymentId       String?   @map("payment_id") @db.Uuid
+  billRef         String    @unique @map("bill_ref")
+  amountSen       Int       @map("amount_sen")
+  provider        String    @default("simulated")
+  status          String    @default("pending")
+  providerEventId String?   @unique @map("provider_event_id")
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  paidAt          DateTime? @map("paid_at") @db.Timestamptz(6)
+  failureReason   String?   @map("failure_reason")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  payment      Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@map("gateway_bills")
+}
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  orgId       String?  @map("org_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorType   String   @default("user") @map("actor_type")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  metadata    Json     @default("{}") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [orgId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_log")
+}
